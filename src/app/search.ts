@@ -1,8 +1,10 @@
-import BM25 from "okapibm25";
-import fs from "fs/promises";
-import path from "path";
-import { embedMany } from "ai";
 import { google } from "@ai-sdk/google";
+import { cosineSimilarity, embed, embedMany } from "ai";
+import fs from "fs/promises";
+import BM25 from "okapibm25";
+import path from "path";
+
+const RRF_K = 60;
 
 export interface Email {
   id: string;
@@ -18,6 +20,62 @@ export interface Email {
   labels?: string[];
   arcId?: string;
   phaseId?: number;
+}
+
+export function reciprocalRankFusion(
+  rankedLists: { score: number; email: Email }[][]
+): { score: number; email: Email }[] {
+  const scoreMap = new Map<string, number>();
+  const emailMap = new Map<string, Email>();
+
+  for (const rankedList of rankedLists) {
+    rankedList.forEach(({ email }, index) => {
+      const existingScore = scoreMap.get(email.id) || 0;
+      scoreMap.set(email.id, existingScore + 1 / (RRF_K + index));
+      emailMap.set(email.id, email);
+    });
+  }
+
+  return Array.from(scoreMap.entries())
+    .map(([id, score]) => ({ email: emailMap.get(id)!, score }))
+    .sort((a, b) => b.score - a.score);
+}
+
+export async function searchWithRRF(
+  query: string,
+  emails: Email[]
+): Promise<{ score: number; email: Email }[]> {
+  if (!query.trim()) {
+    return [];
+  }
+
+  const searchResults = await Promise.all([
+    searchWithBM25(query.split(" ").filter(Boolean), emails),
+    searchWithEmbeddings(query, emails),
+  ]);
+
+  const scoredResults = reciprocalRankFusion(searchResults);
+
+  return scoredResults.sort((a, b) => b.score - a.score);
+}
+
+export async function searchWithEmbeddings(query: string, emails: Email[]) {
+  const queryEmbedding = await embed({
+    model: google.textEmbeddingModel("gemini-embedding-001"),
+    value: query,
+  });
+
+  const emailEmbeddings = await loadOrGenerateEmbeddings(emails);
+
+  const scoredEmails = emailEmbeddings
+    .map(({ id, embedding }, idx) => ({
+      id,
+      score: cosineSimilarity(queryEmbedding.embedding, embedding),
+      email: emails.find((e) => e.id === id)!,
+    }))
+    .sort((a, b) => b.score - a.score);
+
+  return scoredEmails;
 }
 
 export async function searchWithBM25(keywords: string[], emails: Email[]) {
@@ -81,7 +139,7 @@ export async function loadOrGenerateEmbeddings(
       );
 
       const { embeddings } = await embedMany({
-        model: google.textEmbeddingModel("text-embedding-004"),
+        model: google.textEmbeddingModel("gemini-embedding-001"),
         values: batch.map((e) => `${e.subject} ${e.body}`),
       });
 

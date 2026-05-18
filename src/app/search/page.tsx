@@ -2,15 +2,11 @@ import { SideBar } from "@/components/side-bar";
 import { TopBar } from "@/components/top-bar";
 import { loadChats, loadMemories } from "@/lib/persistence-layer";
 import { CHAT_LIMIT } from "../page";
+import { loadEmails, loadOrGenerateEmbeddings, searchWithRRF } from "../search";
 import { EmailList } from "./email-list";
 import { PerPageSelector } from "./per-page-selector";
 import { SearchInput } from "./search-input";
 import { SearchPagination } from "./search-pagination";
-import {
-  loadEmails,
-  loadOrGenerateEmbeddings,
-  searchWithBM25,
-} from "../search";
 
 export default async function SearchPage(props: {
   searchParams: Promise<{ q?: string; page?: string; perPage?: string }>;
@@ -26,10 +22,7 @@ export default async function SearchPage(props: {
 
   console.log("Email embeddings loaded:", embeddings.length);
 
-  const emailsWithScores = await searchWithBM25(
-    query.toLowerCase().split(" "),
-    allEmails
-  );
+  const emailsWithScores = await searchWithRRF(query, allEmails);
 
   // Transform emails to match the expected format
   const transformedEmails = emailsWithScores

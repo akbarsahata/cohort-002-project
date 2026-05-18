@@ -1,7 +1,6 @@
 import {
   appendToChatMessages,
   createChat,
-  DB,
   getChat,
   updateChatTitle,
 } from "@/lib/persistence-layer";
@@ -11,10 +10,12 @@ import {
   createUIMessageStream,
   createUIMessageStreamResponse,
   safeValidateUIMessages,
+  stepCountIs,
   streamText,
   UIMessage,
 } from "ai";
 import { generateTitleForChat } from "./generate-title";
+import { searchTool } from "./search-tool";
 
 // Allow streaming responses up to 30 seconds
 export const maxDuration = 30;
@@ -93,6 +94,27 @@ export async function POST(req: Request) {
       const result = streamText({
         model: google("gemini-2.5-flash-lite"),
         messages: convertToModelMessages(messages),
+        system: `
+        <task-content>
+          You are an assistant for an email client. Your job is to help the user find relevant emails in their inbox and answer questions about those emails.
+        </task-content>
+
+        <rules>
+          - You MUST use the search tool for ANY question about emails, people, amounts, dates, or specific information
+          - NEVER answer from your training data - always search the actual emails first
+          - If the first search doesn't find enough information, try different keywords or search queries
+          - Use both semantic (query) and keyword (keywords) search parameters together for best results
+          - Only after searching should you formulate your answer based on the search results
+        </rules>
+
+        <the-ask>
+          Here is the user's question. Search their emails first, then provide your answer based on what you find.
+        </the-ask>
+        `,
+        tools: {
+          search: searchTool,
+        },
+        stopWhen: [stepCountIs(10)],
       });
 
       writer.merge(
