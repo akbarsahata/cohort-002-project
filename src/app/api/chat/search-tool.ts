@@ -1,5 +1,6 @@
 // src/app/api/chat/search-tool.ts
 import {
+  chunkEmails,
   loadEmails,
   reciprocalRankFusion,
   searchWithBM25,
@@ -43,23 +44,27 @@ export const searchTool = tool({
     );
     const emails = await loadEmails();
 
+    const emailChunks = await chunkEmails(emails);
+
     const results = await Promise.all([
-      query ? searchWithEmbeddings(query, emails) : [],
-      keywords ? searchWithBM25(keywords, emails) : [],
+      query ? searchWithEmbeddings(query, emailChunks) : [],
+      keywords ? searchWithBM25(keywords, emailChunks) : [],
     ]);
 
     const scoredResults = reciprocalRankFusion(results);
 
     scoredResults.sort((a, b) => b.score - a.score);
 
-    return scoredResults.map(({ email, score }) => ({
-      id: email.id,
-      from: email.from,
-      to: email.to,
-      subject: email.subject,
-      body: email.body,
-      timestamp: email.timestamp,
-      score: score,
-    }));
+    return scoredResults.map(
+      ({ email: { id, from, to, subject, chunk, timestamp }, score }) => ({
+        id,
+        from,
+        to,
+        subject,
+        body: chunk,
+        timestamp: timestamp,
+        score: score,
+      })
+    );
   },
 });

@@ -2,7 +2,12 @@ import { SideBar } from "@/components/side-bar";
 import { TopBar } from "@/components/top-bar";
 import { loadChats, loadMemories } from "@/lib/persistence-layer";
 import { CHAT_LIMIT } from "../page";
-import { loadEmails, loadOrGenerateEmbeddings, searchWithRRF } from "../search";
+import {
+  chunkEmails,
+  loadEmails,
+  loadOrGenerateEmbeddings,
+  searchWithRRF,
+} from "../search";
 import { EmailList } from "./email-list";
 import { PerPageSelector } from "./per-page-selector";
 import { SearchInput } from "./search-input";
@@ -18,7 +23,9 @@ export default async function SearchPage(props: {
 
   const allEmails = await loadEmails();
 
-  const embeddings = await loadOrGenerateEmbeddings(allEmails);
+  const allEmailChunks = await chunkEmails(allEmails);
+
+  const embeddings = await loadOrGenerateEmbeddings(allEmailChunks);
 
   console.log("Email embeddings loaded:", embeddings.length);
 
@@ -30,9 +37,11 @@ export default async function SearchPage(props: {
       id: email.id,
       from: email.from,
       subject: email.subject,
-      preview: email.body.substring(0, 100) + "...",
-      content: email.body,
+      preview: email.chunk.substring(0, 100) + "...",
+      content: email.chunk,
       date: email.timestamp,
+      chunkIndex: email.index,
+      totalChunks: email.totalChunks,
       score: score,
     }))
     .sort((a, b) => b.score - a.score);
