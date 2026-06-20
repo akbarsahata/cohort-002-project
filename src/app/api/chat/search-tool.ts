@@ -6,8 +6,11 @@ import {
   searchWithBM25,
   searchWithEmbeddings,
 } from "@/app/search";
+import { rerankEmails } from "@/app/rerank";
 import { tool } from "ai";
 import { z } from "zod";
+
+const NUMBER_PASSED_TO_RERANKER = 30;
 
 export const searchTool = tool({
   description:
@@ -46,17 +49,37 @@ export const searchTool = tool({
 
     const emailChunks = await chunkEmails(emails);
 
-    const results = await Promise.all([
+    const [embeddingResults, bm25Results] = await Promise.all([
       query ? searchWithEmbeddings(query, emailChunks) : [],
       keywords ? searchWithBM25(keywords, emailChunks) : [],
     ]);
 
-    const scoredResults = reciprocalRankFusion(results);
+    const scoredResults = reciprocalRankFusion([
+      embeddingResults.slice(0, NUMBER_PASSED_TO_RERANKER),
+      bm25Results.slice(0, NUMBER_PASSED_TO_RERANKER),
+    ]);
 
     scoredResults.sort((a, b) => b.score - a.score);
 
-    return scoredResults.map(
-      ({ email: { id, from, to, subject, chunk, timestamp }, score }) => ({
+    const topResultsForReranking = scoredResults.slice(
+      0,
+      NUMBER_PASSED_TO_RERANKER
+    );
+
+    console.log(
+      `Passing top ${topResultsForReranking.length} results to the reranker.`,
+      JSON.stringify(topResultsForReranking, null, 2)
+    );
+
+    const rerankedResults = await rerankEmails(
+      topResultsForReranking,
+      query || keywords?.join(" ") || ""
+    );
+
+    console.log("Reranked results:", JSON.stringify(rerankedResults, null, 2));
+
+    return rerankedResults.map(
+      ({ email: { id, subject, chunk, from, to, timestamp }, score }) => ({
         id,
         from,
         to,
