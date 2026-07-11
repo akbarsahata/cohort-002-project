@@ -100,6 +100,7 @@ export async function POST(req: Request) {
         </task-content>
 
         <rules>
+          - generate a list of keywords which will be used to search emails
           - You MUST use the search tool for ANY question about emails, people, amounts, dates, or specific information
           - NEVER answer from your training data - always search the actual emails first
           - If the first search doesn't find enough information, try different keywords or search queries
@@ -112,7 +113,7 @@ export async function POST(req: Request) {
         </the-ask>
         `,
         tools: {
-          search: searchTool,
+          search: searchTool(messages),
         },
         stopWhen: [stepCountIs(10)],
       });
